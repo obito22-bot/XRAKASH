@@ -1,6 +1,17 @@
 const { getPrefix } = global.utils;
 const { commands, aliases } = global.GoatBot;
 
+const HELP_VIDEO_URL = "https://files.catbox.moe/uoljwh.mp4";
+
+async function getHelpVideoStream() {
+  if (typeof global.utils.getStreamFromURL === "function") {
+    return await global.utils.getStreamFromURL(HELP_VIDEO_URL);
+  }
+  const axios = require("axios");
+  const res = await axios.get(HELP_VIDEO_URL, { responseType: "stream" });
+  return res.data;
+}
+
 function getDescription(config, langCode) {
   const desc = config.shortDescription || config.description || config.longDescription;
 
@@ -58,7 +69,7 @@ module.exports = {
   config: {
     name: "help",
     aliases: ["commands", "cmds"],
-    version: "4.1",
+    version: "4.2",
     author: "Xalman",
     countDown: 5,
     role: 0,
@@ -138,7 +149,7 @@ module.exports = {
         }
       }
 
-      let helpMsg = `╭━━━━━〔 ✨ 𝐍𝐗 𝐀𝐈 𝐌𝐄𝐍𝐔 ✨ 〕━━━━━╮
+      let helpMsg = `╭━━━━━〔 ✨ Ꭷвιтσ 𝐀𝐈 𝐌𝐄𝐍𝐔 ✨ 〕━━━━━╮
 ┃
 `;
 
@@ -160,7 +171,17 @@ module.exports = {
 ╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
 💡 𝐓𝐢𝐩: ${prefix}help <command> 𝐝𝐢𝐲𝐞 𝐝𝐞𝐭𝐚𝐢𝐥𝐬 𝐝𝐞𝐤𝐡𝐨`;
 
-      return message.reply(helpMsg);
+      // Menu এর সাথে ভিডিও পাঠানো (ভিডিও লোড না হলে শুধু menu যাবে)
+      try {
+        const videoStream = await getHelpVideoStream();
+        return message.reply({
+          body: helpMsg,
+          attachment: videoStream
+        });
+      } catch (err) {
+        console.error("[help] video load failed:", err.message);
+        return message.reply(helpMsg);
+      }
     }
 
     if (!command) {
