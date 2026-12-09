@@ -1,14 +1,49 @@
 const fs = require("fs-extra");
+const axios = require("axios");
 const moment = require("moment-timezone");
 
-const getStreamFromURL = global.utils.getStreamFromURL;
-
 const PREFIX_VIDEO_URL = "https://i.imgur.com/RErAyRj.mp4";
+
+// ভিডিও লোড করার চেষ্টা: প্রথমে getStreamFromURL, না হলে axios (header সহ), সর্বোচ্চ 3 বার
+async function getVideoStream(url) {
+	let lastErr;
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		try {
+			if (attempt === 1 && typeof global.utils.getStreamFromURL === "function") {
+				return await global.utils.getStreamFromURL(url);
+			}
+			const res = await axios.get(url, {
+				responseType: "stream",
+				timeout: 30000,
+				headers: {
+					"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+					"Referer": "https://imgur.com/"
+				}
+			});
+			return res.data;
+		} catch (err) {
+			lastErr = err;
+			await new Promise(r => setTimeout(r, 1000));
+		}
+	}
+	throw lastErr;
+}
+
+// মেনু আর ভিডিও একই মেসেজে পাঠায় (ভিডিও লোড না হলে শুধু মেনু যাবে)
+async function replyWithVideo(message, body, callback) {
+	let attachment;
+	try {
+		attachment = await getVideoStream(PREFIX_VIDEO_URL);
+	} catch (err) {
+		console.error("[prefix] video load failed:", err.message);
+	}
+	return message.reply(attachment ? { body, attachment } : body, callback);
+}
 
 module.exports = {
 	config: {
 		name: "prefix",
-		version: "4.2",
+		version: "4.3",
 		author: "xalman",
 		countDown: 5,
 		role: 0,
@@ -47,17 +82,7 @@ module.exports = {
 			? getLang("confirmGlobal")
 			: getLang("confirmThisThread");
 
-		let attachment;
-		try {
-			attachment = await getStreamFromURL(PREFIX_VIDEO_URL);
-		} catch (e) {
-			attachment = undefined;
-		}
-
-		message.reply({
-			body: confirmMsg,
-			...(attachment ? { attachment } : {})
-		}, (err, info) => {
+		await replyWithVideo(message, confirmMsg, (err, info) => {
 			if (err) return;
 
 			global.GoatBot.onReaction.set(info.messageID, {
@@ -110,20 +135,19 @@ module.exports = {
 		const date = moment().tz("Asia/Dhaka").format("DD MMM YYYY");
 
 		const body =
-`╭─〔 🧃 𝐁𝐎𝐓 𝐏𝐑𝐄𝐅𝐈𝐗 🧃〕─╮
-│ 🎀 𝐆𝐑𝐎𝐔𝐏 𝐍𝐀𝐌𝐄  —> ${groupName}
-│ 🎀 𝐏𝐑𝐄𝐅𝐈𝐗 ─>「 ${systemPrefix} 」
-│ 🎀 𝐆𝐑𝐎𝐔𝐏  ─>『 ${groupPrefix} 』
-│ 🎀 𝐓𝐈𝐌𝐄  ─>  ${time} • ${date}
-│ 🎀 𝐒𝐘𝐒𝐓𝐄𝐌  •   𝐎𝐍𝐋𝐈𝐍𝐄
-╰─〔 👑 𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐀𝐊𝐀𝐒𝐇 👑 〕─╯`;
+`╭━━━〔 🤖 CHATBOT PREFIX 〕━━━╮
+│ 
+│ 🏷️ Group : ${groupName}
+│ 🔰 System : 『 ${systemPrefix} 』
+│ 💬 Group : 『 ${groupPrefix} 』
+│ ⏰ Time : ${time}
+│ 📅 Date : ${date}
+│ 👑 Owner : A     K      A      S       H      ✿
+│ ⚡ Status : ONLINE
+│ 
+╰━━━〔 ✨ Powered by AKASH AHMED 〕━━━╯`;
 
-		try {
-			const attachment = await getStreamFromURL(PREFIX_VIDEO_URL);
-			return message.reply({ body, attachment });
-		} catch (e) {
-			return message.reply(body);
-		}
+		return replyWithVideo(message, body);
 	}
 };
 
