@@ -3,6 +3,54 @@ const { commands, aliases } = global.GoatBot;
 
 const HELP_VIDEO_URL = "https://files.catbox.moe/uoljwh.mp4";
 
+// ===== Style settings =====
+const CREATOR = "𝐀𝐊𝐀𝐒𝐇";
+const LINE = "🌸─────────────────🌸";
+const BORDER = "🐼🎀━━━━━━━━━━━━━━🎀🐼";
+const CMD_EMOJIS = ["🐼", "🎀", "🧸", "🌸", "🦋", "🍓", "💖", "🐰", "🍭", "✨"];
+const CATEGORY_EMOJI = {
+  ai: "🤖", anime: "🎀", "box chat": "💬", config: "⚙️", "contacts admin": "📞",
+  custom: "🎀", economy: "💰", fun: "🎉", "fun & social": "🎀", game: "🎮",
+  games: "🎮", image: "🖼️", info: "📖", islamic: "🎀", love: "💕", media: "🎬",
+  other: "🎀", others: "🎀", owner: "👑", rank: "🏆", software: "🎀", system: "💻",
+  tools: "🛠️", tts: "🎀", utility: "🧰", wiki: "🎀"
+};
+
+// Mathematical bold font (𝐚𝐛𝐜 𝐀𝐁𝐂 𝟎𝟏𝟐)
+function bold(text) {
+  return String(text).split("").map(ch => {
+    const c = ch.codePointAt(0);
+    if (c >= 97 && c <= 122) return String.fromCodePoint(0x1D41A + c - 97);
+    if (c >= 65 && c <= 90) return String.fromCodePoint(0x1D400 + c - 65);
+    if (c >= 48 && c <= 57) return String.fromCodePoint(0x1D7CE + c - 48);
+    return ch;
+  }).join("");
+}
+
+function getCategoryEmoji(cat) {
+  return CATEGORY_EMOJI[cat.toLowerCase()] || "🎀";
+}
+
+function categoryBlock(cat, list) {
+  let out = `🎀 〔 ${getCategoryEmoji(cat)} ${bold(cat)} 〕 🐼\n`;
+  list.sort().forEach((cmd, i) => {
+    out += `  ${CMD_EMOJIS[i % CMD_EMOJIS.length]} ${bold(cmd)}\n`;
+  });
+  out += `${LINE}\n`;
+  return out;
+}
+
+function footer(total, prefix) {
+  return `${BORDER}
+🐼 ${bold("Need help with a command?")} 🎀
+🎀 ${bold("Use")} ${prefix}${bold("help")} <${bold("command")}> 🐼
+${LINE}
+🧸 ${bold("Total Commands")}: ${bold(total)} 🎀
+⚡ ${bold("Prefix")}: ${prefix} 🐼
+👑 ${bold("Creator")}: ${bold(CREATOR)} 💖
+${BORDER}`;
+}
+
 async function getHelpVideoStream() {
   if (typeof global.utils.getStreamFromURL === "function") {
     return await global.utils.getStreamFromURL(HELP_VIDEO_URL);
@@ -10,6 +58,17 @@ async function getHelpVideoStream() {
   const axios = require("axios");
   const res = await axios.get(HELP_VIDEO_URL, { responseType: "stream" });
   return res.data;
+}
+
+// Menu এর সাথে ভিডিও পাঠানো (ভিডিও লোড না হলে শুধু menu যাবে)
+async function sendWithVideo(message, body) {
+  try {
+    const attachment = await getHelpVideoStream();
+    return await message.reply({ body, attachment });
+  } catch (err) {
+    console.error("[help] video load failed:", err.message);
+    return message.reply(body);
+  }
 }
 
 function getDescription(config, langCode) {
@@ -42,34 +101,11 @@ function getGuideText(config, langCode, prefix) {
     .replace(/\{p\}/g, prefix);
 }
 
-function getCategoryEmoji(category) {
-  const map = {
-    AI: "🤖",
-    ANIME: "🌸",
-    "BOX CHAT": "💬",
-    ECONOMY: "💰",
-    "FUN & SOCIAL": "🎉",
-    GAMES: "🎮",
-    IMAGE: "🖼️",
-    ISLAMIC: "🕌",
-    LOVE: "💖",
-    MEDIA: "🎵",
-    OWNER: "👑",
-    RANK: "🏆",
-    SYSTEM: "⚙️",
-    TOOLS: "🛠️",
-    TTS: "🗣️",
-    UTILITY: "🧰",
-    OTHERS: "✨"
-  };
-  return map[category] || "✨";
-}
-
 module.exports = {
   config: {
     name: "help",
-    aliases: ["commands", "cmds"],
-    version: "4.2",
+    aliases: ["commands", "cmds", "menu"],
+    version: "4.3",
     author: "Xalman",
     countDown: 5,
     role: 0,
@@ -77,7 +113,7 @@ module.exports = {
     longDescription: { en: "View all available commands" },
     description: "View command usage and command list",
     category: "SYSTEM",
-    guide: { en: "{pn} [command name]" },
+    guide: { en: "{pn}, {pn} [command name], {pn} -c [category]" },
     priority: 1
   },
 
@@ -105,84 +141,50 @@ module.exports = {
     const langCode = await threadsData.get(threadID, "data.lang") || global.GoatBot.config.language;
     const prefix = getPrefix(threadID);
 
-    const commandName = (args[0] || "").toLowerCase();
-    const command = commands.get(commandName) || commands.get(aliases.get(commandName));
+    // ===== Categories (role অনুযায়ী) =====
+    const categories = {};
+    let totalCommands = 0;
 
-    if (!args[0]) {
-      const categories = {};
-      let totalCommands = 0;
+    for (const [, value] of commands) {
+      if (!value?.config) continue;
+      if (value.config.role > role) continue;
 
-      for (const [, value] of commands) {
-        if (value.config.role > role) continue;
+      const category = (value.config.category || "OTHERS").toUpperCase();
 
-        const category = (value.config.category || "OTHERS").toUpperCase();
-
-        if (!categories[category]) {
-          categories[category] = [];
-        }
-
-        categories[category].push(value.config.name);
-        totalCommands++;
+      if (!categories[category]) {
+        categories[category] = [];
       }
 
-      let adminName = "Not Set";
-      const adminList = global.GoatBot?.config?.adminBot;
-      if (Array.isArray(adminList) && adminList.length > 0) {
-        const firstAdminUid = String(adminList[0]).trim();
-        if (firstAdminUid) {
-          try {
-            adminName = await usersData.getName(firstAdminUid);
-          } catch (_) {
-            adminName = null;
-          }
-          if (!adminName && api && typeof api.getUserInfo === "function") {
-            try {
-              const info = await api.getUserInfo(firstAdminUid);
-              adminName = info?.[firstAdminUid]?.name || firstAdminUid;
-            } catch (_) {
-              adminName = firstAdminUid;
-            }
-          }
-          if (!adminName) {
-            adminName = firstAdminUid;
-          }
-        }
-      }
-
-      let helpMsg = `╭━━━━━〔 ✨ Ꭷвιтσ 𝐀𝐈 𝐌𝐄𝐍𝐔 ✨ 〕━━━━━╮
-┃
-`;
-
-      for (const category of Object.keys(categories).sort()) {
-        const names = categories[category].sort();
-        const emoji = getCategoryEmoji(category);
-
-        helpMsg += `┣━━〔 ${emoji} ${category} (${names.length}) 〕\n`;
-        helpMsg += `┃ ${names.map(cmd => `〘 ${cmd} 〙`).join(" ")}\n`;
-        helpMsg += `┃\n`;
-      }
-
-      helpMsg += `┣━━〔 📊 𝐈𝐍𝐅𝐎 〕━━━━━━━━━━━━━┫
-┃
-┃ 👑 𝐀𝐝𝐦𝐢𝐧    : ${adminName}
-┃ 💠 𝐏𝐫𝐞𝐟𝐢𝐱    : ${prefix}
-┃ 📦 𝐂𝐨𝐦𝐦𝐚𝐧𝐝𝐬  : ${totalCommands}
-┃
-╰━━━━━━━━━━━━━━━━━━━━━━━━━━╯
-💡 𝐓𝐢𝐩: ${prefix}help <command> 𝐝𝐢𝐲𝐞 𝐝𝐞𝐭𝐚𝐢𝐥𝐬 𝐝𝐞𝐤𝐡𝐨`;
-
-      // Menu এর সাথে ভিডিও পাঠানো (ভিডিও লোড না হলে শুধু menu যাবে)
-      try {
-        const videoStream = await getHelpVideoStream();
-        return message.reply({
-          body: helpMsg,
-          attachment: videoStream
-        });
-      } catch (err) {
-        console.error("[help] video load failed:", err.message);
-        return message.reply(helpMsg);
-      }
+      categories[category].push(value.config.name);
+      totalCommands++;
     }
+
+    // ===== help -c <category> =====
+    if (args[0] === "-c" && args[1]) {
+      const categoryName = args.slice(1).join(" ").toUpperCase();
+      if (!categories[categoryName]) {
+        return message.reply(`❌ Category "${categoryName}" not found.`);
+      }
+      const list = categories[categoryName];
+      let msg = `${BORDER}\n   🎀 ${bold("COMMAND MENU")} 🐼\n${BORDER}\n\n`;
+      msg += categoryBlock(categoryName, list) + "\n";
+      msg += footer(list.length, prefix);
+      return sendWithVideo(message, msg);
+    }
+
+    // ===== help (full menu) =====
+    if (!args[0]) {
+      let msg = `${BORDER}\n   🎀 ${bold("COMMAND MENU")} 🐼\n${BORDER}\n\n`;
+      for (const category of Object.keys(categories).sort()) {
+        msg += categoryBlock(category, categories[category]) + "\n";
+      }
+      msg += footer(totalCommands, prefix);
+      return sendWithVideo(message, msg);
+    }
+
+    // ===== help <command> =====
+    const commandName = args[0].toLowerCase();
+    const command = commands.get(commandName) || commands.get(aliases.get(commandName));
 
     if (!command) {
       return message.reply(getLang("commandNotFound", args[0]));
