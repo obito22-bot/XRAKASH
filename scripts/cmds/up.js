@@ -3,7 +3,7 @@ const si = require("systeminformation");
 
 module.exports = {
   config: {
-    name: "up","nt",
+    name: "up",
     aliases: ["up"],
     version: "1.3",
     author: "Anik Islam Sadik",
